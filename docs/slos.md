@@ -30,9 +30,12 @@ Notes:
   exported over OTLP to your collector (`OTEL_EXPORTER_OTLP_ENDPOINT`). Span duration and status
   give the latency and success SLIs. Verify the pipeline with the collector integration test
   (`packages/telemetry/src/collector.integration.test.ts`).
+- **Metrics**: the API and workers export Prometheus metrics on `METRICS_PORT`
+  (`packages/telemetry/src/metrics.ts`): requests, latency, job outcomes, durations and waits,
+  queue age, dead letters, gaps by cause and pool use. The alert rules read exactly these.
 - **`/ready`**: probe it from your uptime monitor for the availability SLI; it checks the
   database, queue and object storage (503 when any is down).
-- **Queue age / dead letters**: `pgboss.job` (oldest `state='created'` row) and the
+- **Queue age / dead letters**: `pgboss_oldest_job_age_seconds`, `pgboss_dead_letters`, and the
   `deadLetterJobs()` view / `GET /v1/orgs/:id/dead-letters`.
 - **Errors**: Sentry (`SENTRY_DSN`) captures exceptions with trace ids; logs are structured
   (pino) and carry the trace id, never secrets.

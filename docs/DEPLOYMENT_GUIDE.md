@@ -37,13 +37,12 @@ test + Trivy scan) and the `release.yml` pipeline (SBOM + Sigstore signing + pro
   supplementary group (`group_add`), never by running as root.
 - **Healthchecked.** The HTTP services carry an image-level `HEALTHCHECK` using Node's built-in
   `fetch` (no extra tooling in the slim image):
-  - **api** (`infra/node`) probes its own `/health` (process + DB + queue);
+  - **api** (`infra/node`) probes its own `/live`, which checks no dependency: a database outage must not
+    restart every replica (`/ready` reports dependencies);
   - **web** (`infra/web`) probes the Next server on `:3000`.
-    `worker-link` is built from the API's image but runs **no HTTP server**, so its compose service
-    sets `healthcheck: { disable: true }`; its liveness is the process plus Docker's restart policy,
-    and the API's `/ready` endpoint is what probes the queue it shares. The queue workers
-    (`worker-pulse`, `worker-scan`) are likewise liveness-managed by the orchestrator's restart
-    policy; readiness of the data plane is gated by the api/web healthchecks.
+  - **workers** answer `/live` on `METRICS_PORT` when it is set, as the compose files in
+    `infra/deploy` do; Docker's restart policy covers a process that exits. (The local
+    development compose file leaves the port off and disables the inherited healthcheck.)
 - **Scanned.** The `images` CI job fails the build on any fixable CRITICAL CVE (Trivy); HIGH ones
   are listed for review in [`docs/security.md`](security.md).
 
@@ -87,7 +86,7 @@ docker run --rm $ENV --entrypoint node codesentra/api:<ver> \
   node_modules/@codesentra/db/dist/migrate-cli.js
 # 2. Start the app tier and the scan VM (see docs/deployment.md for the compose/systemd units).
 # 3. Verify health:
-curl -fsS https://<api-host>/health | grep -q '"status":"ok"'   # liveness
+curl -fsS https://<api-host>/health | grep -q '"status":"ok"'   # database and queue
 curl -fsS https://<api-host>/ready                               # 200 when DB, queue and store are reachable
 docker inspect --format '{{.State.Health.Status}}' <api-container>   # "healthy"
 ```

@@ -51,12 +51,14 @@ Generate the secrets once:
 - GitHub App secrets — via [`github-app-setup.md`](github-app-setup.md); validate with
   `node scripts/github-app/setup.mjs verify --env-file /etc/codesentra/app.env`.
 
-Point `DATABASE_URL` at the app role, which must **not** bypass RLS. If your admin user cannot
-`CREATE ROLE`, create it once:
+Point `DATABASE_URL` at the role that **owns the database** and runs the migrations. The services
+switch to the restricted `codesentra_app` role by themselves inside every tenant transaction, so
+row-level security applies there; never connect as `codesentra_app`, which cannot log in and sees
+nothing outside a tenant. If the owner cannot `CREATE ROLE`, an administrator creates it once:
 
 ```sql
 CREATE ROLE codesentra_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
-GRANT codesentra_app TO <db_admin>;
+GRANT codesentra_app TO <owner> WITH ADMIN OPTION;
 ```
 
 ## Bring up the app tier

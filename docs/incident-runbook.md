@@ -42,9 +42,9 @@ p95 over budget.
 ## A worker is down
 
 `WorkerDown` for `worker-pulse`, `worker-scan` or `worker-link`.
-1. Restart the worker container/VM. Workers are stateless and idempotent; in-flight jobs were
-   either finished or will be retried, and the **stuck-job reaper** marks any run whose job died
-   back to failed so nothing is left half-done.
+1. Restart the worker container/VM. Workers are stateless and idempotent. A job it was running
+   goes back to the queue after about 90 s without a heartbeat and is run again; a run whose job
+   failed for good is marked failed, so nothing is left half-done.
 2. worker-scan is a dedicated gVisor VM — confirm Docker and the `runsc` runtime are up there
    (see [Docker / sandbox loss](#docker--sandbox-loss)).
 3. Run several replicas so one loss does not stop processing (the queue hands each job to one
@@ -54,9 +54,13 @@ p95 over budget.
 
 `QueueBacklog`: oldest unstarted job is old.
 1. Are workers alive and keeping up? If not, [restart / scale](#a-worker-is-down) them.
-2. A burst of scans is CPU-bound; add worker-scan replicas.
+2. A burst of scans is CPU-bound; add worker-scan replicas ([`scaling.md`](scaling.md)). Other
+   organisations' runs go ahead of most of one organisation's burst meanwhile.
 3. Check for a poison job repeatedly failing and blocking a queue — look at
    [dead letters](#dead-letters) and the job's error.
+4. `RunsNeedingRecovery` (`cs_runs_recovered_total`): runs were saved but not enqueued, or their
+   job died, and the sweep repaired them. A few after a crash are normal. A steady rate means the
+   API loses its database connection between the two, or workers are being killed: check both.
 
 ## Dead letters
 

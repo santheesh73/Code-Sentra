@@ -232,6 +232,21 @@ export const runs = pgTable(
     }).onDelete("set null"),
     unique("runs_org_id_id_key").on(t.orgId, t.id),
     index().on(t.projectId, t.createdAt),
+    // Read on every run start (limits, Section 17) and every run finish (Link's siblings), so
+    // none of these may scan the table (ADR 0038).
+    index("runs_org_created_idx").on(t.orgId, t.createdAt),
+    index("runs_created_idx").on(t.createdAt),
+    index("runs_requested_by_created_idx")
+      .on(t.requestedBy, t.createdAt)
+      .where(sql`${t.requestedBy} is not null`),
+    // Small whatever the table's size: the sweep, and an org's waiting work (fair queueing).
+    index("runs_unfinished_idx")
+      .on(t.orgId, t.createdAt)
+      .where(sql`${t.status} in ('queued', 'running')`),
+    // Foreign keys: without these, deleting one referenced row scans the whole table.
+    index("runs_parent_idx").on(t.parentRunId).where(sql`${t.parentRunId} is not null`),
+    index("runs_snapshot_idx").on(t.snapshotId).where(sql`${t.snapshotId} is not null`),
+    index("runs_environment_idx").on(t.environmentId).where(sql`${t.environmentId} is not null`),
   ],
 );
 
@@ -336,6 +351,7 @@ export const findings = pgTable(
     }).onDelete("cascade"),
     unique("findings_org_id_id_key").on(t.orgId, t.id),
     index().on(t.runId),
+    index("findings_evidence_idx").on(t.evidenceId),
   ],
 );
 
@@ -377,6 +393,11 @@ export const issues = pgTable(
     unique("issues_project_fingerprint_key").on(t.projectId, t.fingerprint),
     unique("issues_org_id_id_key").on(t.orgId, t.id),
     index().on(t.projectId, t.status),
+    index("issues_environment_idx").on(t.environmentId).where(sql`${t.environmentId} is not null`),
+    // Retention asks whether any issue still refers to a run.
+    index("issues_first_seen_run_idx").on(t.firstSeenRunId),
+    index("issues_last_seen_run_idx").on(t.lastSeenRunId),
+    index("issues_resolved_run_idx").on(t.resolvedRunId).where(sql`${t.resolvedRunId} is not null`),
   ],
 );
 
@@ -422,6 +443,7 @@ export const issueFindings = pgTable(
       foreignColumns: [findings.orgId, findings.id],
     }).onDelete("cascade"),
     unique("issue_findings_key").on(t.issueId, t.findingId),
+    index("issue_findings_finding_idx").on(t.findingId),
   ],
 );
 
@@ -534,6 +556,8 @@ export const codeEdges = pgTable(
       foreignColumns: [codeNodes.orgId, codeNodes.id],
     }).onDelete("cascade"),
     index().on(t.snapshotId, t.kind),
+    index("code_edges_from_idx").on(t.fromId),
+    index("code_edges_to_idx").on(t.toId),
   ],
 );
 
@@ -570,6 +594,8 @@ export const traces = pgTable(
     // Never stored unverified (Rule 1): an untraced issue simply has no rows.
     check("traces_verified", sql`${t.verified}`),
     index().on(t.issueId),
+    index("traces_finding_idx").on(t.findingId).where(sql`${t.findingId} is not null`),
+    index("traces_code_node_idx").on(t.codeNodeId).where(sql`${t.codeNodeId} is not null`),
   ],
 );
 
@@ -597,6 +623,7 @@ export const features = pgTable(
       foreignColumns: [runs.orgId, runs.id],
     }).onDelete("cascade"),
     index().on(t.runId),
+    index("features_snapshot_idx").on(t.snapshotId),
   ],
 );
 

@@ -99,6 +99,13 @@
       "when": 1793162043116,
       "tag": "0013_schedule_full_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798020653211,
+      "tag": "0014_scale_indexes",
+      "breakpoints": true
     }
   ]
 }

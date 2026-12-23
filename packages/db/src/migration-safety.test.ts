@@ -1,7 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isPgEnum } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR, runMigrations } from "./migrate.js";
+import * as schema from "./schema.js";
 import { TEST_POSTGRES_IMAGE } from "./testing.js";
 
 // Migration-safety gate (Section 20). Proves the migrations apply cleanly to an EMPTY
@@ -79,4 +81,49 @@ describe("migrations against an empty Postgres", () => {
       await client.end();
     }
   }, 120_000);
+
+  it("knows every enum value the code can write", async () => {
+    // A value added to packages/core without a migration makes every insert that uses it fail.
+    const pg = (await import("pg")).default;
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      const { rows } = await client.query<{ name: string; label: string }>(
+        `select t.typname as name, e.enumlabel as label
+           from pg_enum e join pg_type t on t.oid = e.enumtypid`,
+      );
+      const enums = Object.values(schema).filter(isPgEnum);
+      expect(enums.length).toBeGreaterThan(10);
+      for (const e of enums) {
+        const inDatabase = rows.filter((r) => r.name === e.enumName).map((r) => r.label);
+        expect(inDatabase.sort(), e.enumName).toEqual([...e.enumValues].sort());
+      }
+    } finally {
+      await client.end();
+    }
+  });
+
+  it("indexes every foreign key whose parent rows are deleted in bulk", async () => {
+    // Postgres looks up the children of each deleted row. Without an index on the key, one
+    // retention sweep or project deletion scans the child table once per row (ADR 0038).
+    const pg = (await import("pg")).default;
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      const { rows } = await client.query<{ fk: string }>(
+        `select c.conrelid::regclass || '.' || c.conname as fk
+           from pg_constraint c
+          where c.contype = 'f' and c.connamespace = 'public'::regnamespace
+            and c.confrelid in ('runs'::regclass, 'evidence'::regclass, 'findings'::regclass,
+                                'issues'::regclass, 'snapshots'::regclass, 'code_nodes'::regclass)
+            and not exists (
+              select 1 from pg_index i
+               join pg_attribute a on a.attrelid = i.indrelid and a.attnum = (i.indkey::int2[])[0]
+              where i.indrelid = c.conrelid and a.attnum = any(c.conkey) and a.attname <> 'org_id')`,
+      );
+      expect(rows.map((r) => r.fk)).toEqual([]);
+    } finally {
+      await client.end();
+    }
+  });
 });

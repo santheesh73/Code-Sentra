@@ -15,20 +15,41 @@ export interface RetentionResult {
  *
  * Runs as the maintenance connection across every org; it is the one job that is intentionally
  * cross-tenant, like the stuck-job reaper.
+ *
+ * Deletes in small committed batches (ADR 0038): one statement for a large backlog holds its
+ * locks for its whole run and is lost entirely if it passes the statement timeout, so the
+ * backlog would only grow. A sweep that stops early keeps what it deleted.
  */
-export async function pruneExpiredRuns(db: Database, days: number): Promise<RetentionResult> {
+export async function pruneExpiredRuns(
+  db: Database,
+  days: number,
+  opts: { batchSize?: number; maxRuns?: number } = {},
+): Promise<RetentionResult> {
   if (!Number.isFinite(days) || days <= 0) return { deletedRuns: 0 };
-  const res = await db.system.execute<{ id: string }>(sql`
-    delete from runs r
-    where r.created_at < now() - make_interval(days => ${days})
-      and r.status in ('succeeded', 'failed', 'partial')
-      and not exists (
-        select 1 from issues i
-        where i.first_seen_run_id = r.id
-           or i.last_seen_run_id = r.id
-           or i.resolved_run_id = r.id
-      )
-      and not exists (select 1 from runs c where c.parent_run_id = r.id)
-    returning r.id`);
-  return { deletedRuns: res.rows.length };
+  const batchSize = opts.batchSize ?? 1_000;
+  const prunable = sql`
+        r.created_at < now() - make_interval(days => ${days})
+    and r.status in ('succeeded', 'failed', 'partial')
+    and not exists (select 1 from issues i where i.first_seen_run_id = r.id)
+    and not exists (select 1 from issues i where i.last_seen_run_id = r.id)
+    and not exists (select 1 from issues i where i.resolved_run_id = r.id)
+    and not exists (select 1 from runs c where c.parent_run_id = r.id)`;
+  // Chosen once, so a parent whose children go in this sweep waits for the next one.
+  const candidates = await db.system.execute<{ id: string }>(sql`
+    select r.id from runs r where ${prunable}
+    order by r.created_at limit ${opts.maxRuns ?? 100_000}`);
+  const ids = candidates.rows.map((r) => r.id);
+  let deletedRuns = 0;
+  for (let i = 0; i < ids.length; i += batchSize) {
+    // Checked again: an issue may have started to refer to the run since. Rows another
+    // replica's sweep holds are left to it.
+    const res = await db.system.execute<{ id: string }>(sql`
+      delete from runs where id in (
+        select r.id from runs r
+        where r.id = any(${sql.param(ids.slice(i, i + batchSize))}::uuid[]) and ${prunable}
+        for update of r skip locked)
+      returning id`);
+    deletedRuns += res.rows.length;
+  }
+  return { deletedRuns };
 }

@@ -111,15 +111,27 @@ const scheduler =
     : null;
 
 // Data retention (Section 20): prune terminal, unreferenced runs older than the window every
-// few hours. Any replica may run it; the delete is a single statement. 0 disables it.
+// few hours, until nothing is left to prune (a pass can free the parents of what it deleted).
+// Any replica may run it. 0 disables it.
 const RETENTION_INTERVAL_MS = 6 * 60 * 60 * 1000;
+let pruning = false;
+let draining = false;
 const prune = async () => {
+  if (pruning) return;
+  pruning = true;
   try {
-    const { deletedRuns } = await pruneExpiredRuns(db, config.DATA_RETENTION_DAYS);
-    if (deletedRuns > 0)
-      log.info({ deletedRuns, days: config.DATA_RETENTION_DAYS }, "retention sweep");
+    let deletedRuns = 1;
+    while (deletedRuns > 0 && !draining) {
+      ({ deletedRuns } = await pruneExpiredRuns(db, config.DATA_RETENTION_DAYS, {
+        maxRuns: 10_000,
+      }));
+      if (deletedRuns > 0)
+        log.info({ deletedRuns, days: config.DATA_RETENTION_DAYS }, "retention sweep");
+    }
   } catch (e) {
     log.error({ err: (e as Error).message }, "retention sweep failed");
+  } finally {
+    pruning = false;
   }
 };
 const retention =
@@ -136,6 +148,7 @@ log.info(
 installShutdown({
   log,
   drain: async () => {
+    draining = true;
     if (scheduler) clearInterval(scheduler);
     if (retention) clearInterval(retention);
     await worker.stop();

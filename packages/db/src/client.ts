@@ -33,6 +33,11 @@ export interface DatabaseOptions {
   applicationName?: string;
   statementTimeoutMs?: number;
   /**
+   * How long a query waits for a free connection before it fails. Without a bound, a busy
+   * pool queues callers forever and an overloaded process never sheds load.
+   */
+  connectionTimeoutMs?: number;
+  /**
    * An idle pooled connection failed (Postgres restarted, failed over or ended it). The
    * pool has already dropped it and opens a new one on demand. Default: a warning.
    */
@@ -46,6 +51,8 @@ export function createDatabase(connectionString: string, opts: DatabaseOptions =
     application_name: opts.applicationName ?? "codesentra",
     statement_timeout: opts.statementTimeoutMs ?? 30_000,
     idle_in_transaction_session_timeout: 60_000,
+    connectionTimeoutMillis: opts.connectionTimeoutMs ?? 10_000,
+    keepAlive: true,
   });
   // Without a listener, an idle connection's error is an unhandled 'error' event, which
   // ends the process.

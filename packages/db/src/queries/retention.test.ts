@@ -110,4 +110,29 @@ describe("pruneExpiredRuns", () => {
     );
     expect(Number(ev.rows[0]?.n)).toBe(0);
   });
+
+  it("clears a backlog in batches, and a stopped sweep keeps its progress", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 7; i++) ids.push(await run({ ageDays: 45 }));
+    const left = async () => (await Promise.all(ids.map(exists))).filter(Boolean).length;
+
+    expect(await pruneExpiredRuns(t.db, 40, { batchSize: 2, maxRuns: 5 })).toEqual({
+      deletedRuns: 5,
+    });
+    expect(await left()).toBe(2);
+    expect(await pruneExpiredRuns(t.db, 40, { batchSize: 2 })).toMatchObject({ deletedRuns: 2 });
+    expect(await left()).toBe(0);
+  });
+
+  it("lets two replicas sweep at once without waiting on or repeating each other", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 12; i++) ids.push(await run({ ageDays: 45 }));
+    const [a, b] = await Promise.all([
+      pruneExpiredRuns(t.db, 40, { batchSize: 3 }),
+      pruneExpiredRuns(t.db, 40, { batchSize: 3 }),
+    ]);
+    // Rows one sweep skipped because the other held them were deleted by the other.
+    expect(a.deletedRuns + b.deletedRuns).toBe(12);
+    expect((await Promise.all(ids.map(exists))).some(Boolean)).toBe(false);
+  });
 });

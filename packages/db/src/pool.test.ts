@@ -41,4 +41,16 @@ describe("connection pool", () => {
     );
     expect(r.rows[0]).toEqual({ n: 0 });
   });
+
+  it("fails a query that cannot get a connection in time, instead of queueing it forever", async () => {
+    const db = createDatabase(t.url, { max: 1, connectionTimeoutMs: 200 });
+    const busy = db.pool.query("select pg_sleep(1)"); // drizzle queries start only when awaited
+    await expect(db.system.execute(sql`select 1`)).rejects.toMatchObject({
+      cause: { message: expect.stringMatching(/timeout exceeded when trying to connect/) },
+    });
+    await busy;
+    // The pool is healthy again once the connection is free.
+    await db.system.execute(sql`select 1`);
+    await db.close();
+  });
 });

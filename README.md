@@ -46,7 +46,7 @@ pnpm stack:up             # or: the whole app in docker-compose on http://localh
 
 - Architecture: [`docs/architecture.md`](docs/architecture.md)
 - Deployment (self-hosted): [`docs/DEPLOYMENT_GUIDE.md`](docs/DEPLOYMENT_GUIDE.md) (hardening, bring-up, rollback), with per-service detail in [`docs/deployment.md`](docs/deployment.md)
-- Operations: [`docs/slos.md`](docs/slos.md), [`docs/incident-runbook.md`](docs/incident-runbook.md)
+- Operations: [`docs/scaling.md`](docs/scaling.md) (replicas, connections, proxies, metrics), [`docs/slos.md`](docs/slos.md), [`docs/incident-runbook.md`](docs/incident-runbook.md)
 - Releases: [`docs/release.md`](docs/release.md), [`CHANGELOG.md`](CHANGELOG.md)
 - Decisions: [`docs/decisions/`](docs/decisions/)
 - Remediation: [`docs/FINAL_REMEDIATION_REPORT.md`](docs/FINAL_REMEDIATION_REPORT.md), [`docs/spec/TRACEABILITY.md`](docs/spec/TRACEABILITY.md)

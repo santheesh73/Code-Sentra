@@ -1,21 +1,16 @@
 # CodeSentra alerting rules (Prometheus format).
 #
-# These fire before the SLO error budgets in docs/slos.md are exhausted. Metric names assume
-# an OpenTelemetry Collector with a Prometheus exporter, fed by the app's OTLP spans and by the
-# standard exporters below; adjust the names to match your pipeline:
-#   - cs_ready_up            : 1 if GET /ready returned 200 on the last probe, else 0 (blackbox).
-#   - cs_http_request_...    : span metrics for `job api` HTTP requests (status, duration).
-#   - cs_job_...             : span metrics for queue jobs (codesentra.job, step_status).
-#   - pgboss_oldest_job_age_seconds : age of the oldest unstarted pg-boss job.
-#   - pgboss_dead_letters    : count of jobs in the failed state.
-#   - up{job="..."}          : scrape liveness per service.
+# These fire before the SLO error budgets in docs/slos.md are exhausted. Every cs_* and
+# pgboss_* series is exported by the services themselves on METRICS_PORT (packages/telemetry
+# src/metrics.ts); prometheus.yml next to this file scrapes them. A test in apps/api fails
+# when a rule reads a series that is not exported. `up` is Prometheus's own.
 #
 # Validate with: promtool check rules infra/observability/alerts.yml
 groups:
   - name: codesentra-availability
     rules:
       - alert: ApiReadinessDown
-        expr: cs_ready_up == 0
+        expr: min(cs_ready_up) == 0
         for: 2m
         labels: { severity: page }
         annotations:
@@ -51,15 +46,15 @@ groups:
           runbook: "docs/incident-runbook.md#a-worker-is-down"
 
       - alert: QueueBacklog
-        expr: pgboss_oldest_job_age_seconds > 300
+        expr: max by (job_type) (pgboss_oldest_job_age_seconds) > 300
         for: 10m
         labels: { severity: page }
         annotations:
-          summary: "Oldest queued job older than 5m for 10m (backlog)"
+          summary: "The oldest {{ $labels.job_type }} job has waited over 5m for 10m (backlog)"
           runbook: "docs/incident-runbook.md#queue-backlog"
 
       - alert: DeadLettersAppearing
-        expr: increase(pgboss_dead_letters[1h]) > 0
+        expr: sum by (job_type) (increase(cs_job_total{outcome="failed"}[1h])) > 0 or max by (job_type) (delta(pgboss_dead_letters[1h])) > 0
         for: 5m
         labels: { severity: ticket }
         annotations:
@@ -69,17 +64,35 @@ groups:
       - alert: ScanFailureRateHigh
         expr: >
           sum(rate(cs_job_total{job_type="scan.run",outcome="failed"}[30m]))
-          / sum(rate(cs_job_total{job_type="scan.run"}[30m])) > 0.02
+          / sum(rate(cs_job_total{job_type="scan.run",outcome=~"succeeded|partial|failed"}[30m])) > 0.02
         for: 30m
         labels: { severity: ticket }
         annotations:
           summary: "scan.run failure rate above 2% for 30m"
           runbook: "docs/incident-runbook.md#scan-failures"
 
+      - alert: RunsNeedingRecovery
+        expr: sum(increase(cs_runs_recovered_total[1h])) > 5
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Runs keep losing their jobs and are repaired by the sweep"
+          runbook: "docs/incident-runbook.md#queue-backlog"
+
+  - name: codesentra-capacity
+    rules:
+      - alert: DatabasePoolSaturated
+        expr: max(cs_db_pool_connections{state="waiting"}) > 0
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "API requests are waiting for a database connection"
+          runbook: "docs/scaling.md#database-connections"
+
   - name: codesentra-dependencies
     rules:
       - alert: SandboxRuntimeUnavailable
-        expr: increase(cs_job_total{job_type="scan.run",gap=~".*sandbox.*"}[15m]) > 0
+        expr: sum(increase(cs_step_gaps_total{cause="sandbox"}[15m])) > 0
         for: 15m
         labels: { severity: ticket }
         annotations:
@@ -87,7 +100,7 @@ groups:
           runbook: "docs/incident-runbook.md#docker--sandbox-loss"
 
       - alert: LlmErrorsOrBudget
-        expr: increase(cs_job_total{job_type="scan.run",gap=~".*(LLM|model|budget).*"}[1h]) > 0
+        expr: sum(increase(cs_step_gaps_total{cause="llm"}[1h])) > 0
         for: 15m
         labels: { severity: ticket }
         annotations:
@@ -95,7 +108,7 @@ groups:
           runbook: "docs/incident-runbook.md#llm-outage-or-budget"
 
       - alert: StorageErrors
-        expr: cs_ready_storage_up == 0
+        expr: min(cs_ready_storage_up) == 0
         for: 5m
         labels: { severity: page }
         annotations:

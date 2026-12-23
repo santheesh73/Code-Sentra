@@ -8,12 +8,19 @@ services:
   worker-scan:
     image: ${WORKER_SCAN_IMAGE:?set WORKER_SCAN_IMAGE to the pushed codesentra/worker-scan tag}
     restart: unless-stopped
+    # A shutdown hands running scans back within 25 s; Docker's default of 10 s cuts it off.
+    stop_grace_period: 30s
     environment:
       NODE_ENV: production
       # Snapshot scratch copies live here; the same path is bind-mounted below so the
       # host's Docker daemon can mount them into sandbox containers.
       TMPDIR: /var/lib/codesentra/scratch
       DATABASE_URL: ${DATABASE_URL:?}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      # Scans at once on this VM. Each needs its own CPU and sandbox memory.
+      WORKER_CONCURRENCY: ${WORKER_SCAN_CONCURRENCY:-1}
+      METRICS_PORT: "9464"
+      METRICS_HOST: 0.0.0.0
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
       SANDBOX_RUNTIME: runsc
       SANDBOX_IMAGE: ${SANDBOX_IMAGE:?set SANDBOX_IMAGE to the pushed codesentra/sandbox tag}
@@ -30,6 +37,20 @@ services:
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:?}
       SENTRY_DSN: ${SENTRY_DSN:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    # For Prometheus. Set METRICS_BIND to the VM's private address, never a public one.
+    ports: ["${METRICS_BIND:-127.0.0.1}:9464:9464"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:9464/live').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # Same path inside and outside (see TMPDIR above).

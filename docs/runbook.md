@@ -48,7 +48,7 @@ variable to `infra/node/Dockerfile` as a build argument; check this on the first
      services, and does not deploy them.
    - Migrations create a `codesentra_app` role (NOLOGIN, no BYPASSRLS). If the database
      user cannot `CREATE ROLE`, run once as an admin:
-     `CREATE ROLE codesentra_app NOLOGIN NOSUPERUSER NOBYPASSRLS; GRANT codesentra_app TO <db user>;`
+     `CREATE ROLE codesentra_app NOLOGIN NOSUPERUSER NOBYPASSRLS; GRANT codesentra_app TO <db user> WITH ADMIN OPTION;`
 2. **Secrets.** Fill every `sync: false` variable in the Render dashboard.
 3. **API.** Deploy `codesentra-api` manually. The pre-deploy command applies migrations
    (they are idempotent). Then check `GET https://<api>/health` →
@@ -59,6 +59,8 @@ variable to `infra/node/Dockerfile` as a build argument; check this on the first
 5. **Web (Vercel).**
    - Create a project with root directory `apps/web` (it uses `apps/web/vercel.json`).
    - Set `PUBLIC_APP_URL` (this domain) and `API_INTERNAL_URL` (the Render API URL).
+   - Set `PROXY_SECRET` to the value given to `codesentra-api`. Without it all visitors share
+     one rate limit ([`scaling.md`](scaling.md#proxies-and-rate-limits)).
    - Deploy, then sign in.
 6. **worker-scan (VM)**, as in section 5.
 7. Run a **full check** on a test project: upload a zip and add a deploy URL. The run

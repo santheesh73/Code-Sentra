@@ -16,6 +16,8 @@ name: codesentra
 
 x-restart: &restart
   restart: unless-stopped
+  # A shutdown finishes within 25 s; Docker's default of 10 s would cut it off halfway.
+  stop_grace_period: 30s
   security_opt: ["no-new-privileges:true"]
 
 services:
@@ -39,6 +41,12 @@ services:
       API_PORT: "4000"
       DATABASE_URL: ${DATABASE_URL:?}
       SESSION_SECRET: ${SESSION_SECRET:?}
+      PROXY_SECRET: ${PROXY_SECRET:-}
+      TRUSTED_PROXY_HOPS: "1" # the web app; the API itself is not published to the internet
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      # Prometheus scrapes this port on the internal network; it is not published.
+      METRICS_PORT: "9464"
+      METRICS_HOST: 0.0.0.0
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
       ENCRYPTION_KEY_PREVIOUS: ${ENCRYPTION_KEY_PREVIOUS:-}
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:?}
@@ -74,7 +82,7 @@ services:
           "CMD",
           "node",
           "-e",
-          "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+          "fetch('http://127.0.0.1:4000/live').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
         ]
       interval: 15s
       timeout: 5s
@@ -88,6 +96,11 @@ services:
       NODE_ENV: production
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DATABASE_URL: ${DATABASE_URL:?}
+      WORKER_CONCURRENCY: ${WORKER_PULSE_CONCURRENCY:-2}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      # Prometheus scrapes this port on the internal network; it is not published.
+      METRICS_PORT: "9464"
+      METRICS_HOST: 0.0.0.0
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
       ENCRYPTION_KEY_PREVIOUS: ${ENCRYPTION_KEY_PREVIOUS:-}
       # s3
@@ -97,6 +110,18 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
       SENTRY_DSN: ${SENTRY_DSN:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    healthcheck: &live
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:9464/live').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     depends_on:
       migrate: { condition: service_completed_successfully }
 
@@ -107,6 +132,11 @@ services:
       NODE_ENV: production
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DATABASE_URL: ${DATABASE_URL:?}
+      WORKER_CONCURRENCY: ${WORKER_LINK_CONCURRENCY:-2}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      # Prometheus scrapes this port on the internal network; it is not published.
+      METRICS_PORT: "9464"
+      METRICS_HOST: 0.0.0.0
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
       ENCRYPTION_KEY_PREVIOUS: ${ENCRYPTION_KEY_PREVIOUS:-}
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:?}
@@ -125,6 +155,7 @@ services:
       SLACK_CLIENT_SECRET: ${SLACK_CLIENT_SECRET:?}
       SENTRY_DSN: ${SENTRY_DSN:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    healthcheck: *live
     depends_on:
       migrate: { condition: service_completed_successfully }
 
@@ -135,6 +166,9 @@ services:
       NODE_ENV: production
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:?}
       API_INTERNAL_URL: ${API_INTERNAL_URL:-http://api:4000}
+      # Proxies in front of the web app that append to X-Forwarded-For (your TLS proxy).
+      TRUSTED_PROXY_HOPS: ${WEB_PROXY_HOPS:-1}
+      PROXY_SECRET: ${PROXY_SECRET:-}
     ports: ["${WEB_PUBLISH:-127.0.0.1:3000}:3000"]
     depends_on:
       api: { condition: service_healthy }

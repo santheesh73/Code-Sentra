@@ -1,0 +1,16 @@
+# Example Prometheus scrape configuration for CodeSentra. Job names matter: the WorkerDown alert
+# selects on them. With several replicas, use your platform's service discovery (or DNS, as
+# here) so that each replica is scraped by itself. METRICS_PORT must be set on every service.
+global:
+  scrape_interval: 15s
+rule_files: [alerts.yml]
+scrape_configs:
+  - job_name: api
+    dns_sd_configs: [{ names: [api], type: A, port: 9464 }]
+  - job_name: worker-pulse
+    dns_sd_configs: [{ names: [worker-pulse], type: A, port: 9464 }]
+  - job_name: worker-link
+    dns_sd_configs: [{ names: [worker-link], type: A, port: 9464 }]
+  # On its own gVisor VM: its private address.
+  - job_name: worker-scan
+    static_configs: [{ targets: ["scan-vm.internal:9464"] }]

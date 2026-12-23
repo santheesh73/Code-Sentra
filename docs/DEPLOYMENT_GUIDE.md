@@ -35,6 +35,9 @@ test + Trivy scan) and the `release.yml` pipeline (SBOM + Sigstore signing + pro
 - **Non-root.** Every image ends on an unprivileged user — `USER node` (api, worker-link, web,
   scan) or `USER pwuser` (pulse). The scan worker reaches the Docker socket through a
   supplementary group (`group_add`), never by running as root.
+- **No package manager.** The runtime stages remove the `npm`, `corepack` and `yarn` of their base
+  image: the services run `node` directly, and the bundled dependencies carry their own CVEs. To
+  apply migrations run `node node_modules/@codesentra/db/dist/migrate-cli.js`, never `npm`.
 - **Healthchecked.** The HTTP services carry an image-level `HEALTHCHECK` using Node's built-in
   `fetch` (no extra tooling in the slim image):
   - **api** (`infra/node`) probes its own `/live`, which checks no dependency: a database outage must not

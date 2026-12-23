@@ -40,21 +40,28 @@ export async function publishRunEvent(tx: TenantTx, event: EventInput): Promise<
 }
 
 export interface RunEventListener {
-  /** Subscribe to one run's events. Returns an unsubscribe function. */
-  subscribe(runId: string, onEvent: (e: RunEvent) => void): () => void;
+  /**
+   * Subscribe to one run's events. Returns an unsubscribe function. `onResync` is called after
+   * the connection was lost and restored: events in between are gone, so re-read the state.
+   */
+  subscribe(runId: string, onEvent: (e: RunEvent) => void, onResync?: () => void): () => void;
   close(): Promise<void>;
 }
 
 /**
  * One LISTEN connection per process, fanned out to subscribers by run id.
- * Reconnects with backoff; subscribers should re-read state after `onReconnect`
- * because NOTIFY is not replayed.
+ * Reconnects with backoff, then calls every subscriber's `onResync`, because NOTIFY is not
+ * replayed.
  */
 export async function createRunEventListener(
   connectionString: string,
   opts: { onError?: (e: Error) => void; onReconnect?: () => void } = {},
 ): Promise<RunEventListener> {
-  const subscribers = new Map<string, Set<(e: RunEvent) => void>>();
+  interface Subscriber {
+    onEvent: (e: RunEvent) => void;
+    onResync?: () => void;
+  }
+  const subscribers = new Map<string, Set<Subscriber>>();
   let client: pg.Client | null = null;
   let closed = false;
   let attempt = 0;
@@ -68,11 +75,16 @@ export async function createRunEventListener(
       opts.onError?.(new Error(`invalid run event: ${(e as Error).message}`));
       return;
     }
-    for (const cb of subscribers.get(parsed.runId) ?? []) cb(parsed);
+    for (const sub of subscribers.get(parsed.runId) ?? []) sub.onEvent(parsed);
   };
 
   const connect = async (): Promise<void> => {
-    const c = new pg.Client({ connectionString, application_name: "codesentra-run-events" });
+    const c = new pg.Client({
+      connectionString,
+      application_name: "codesentra-run-events",
+      connectionTimeoutMillis: 10_000,
+      keepAlive: true,
+    });
     c.on("notification", (msg) => {
       if (msg.channel === RUN_EVENTS_CHANNEL) dispatch(msg.payload);
     });
@@ -86,17 +98,24 @@ export async function createRunEventListener(
     attempt = 0;
   };
 
+  let reconnecting = false;
   const reconnect = async () => {
+    // One lost connection can report several errors; each must not start its own loop.
+    if (reconnecting) return;
+    reconnecting = true;
     const old = client;
     client = null;
     old?.removeAllListeners();
+    old?.on("error", () => {}); // a late error without a listener would end the process
     await old?.end().catch(() => {});
     while (!closed) {
       attempt++;
       await new Promise((r) => setTimeout(r, Math.min(30_000, 250 * 2 ** attempt)));
       try {
         await connect();
+        reconnecting = false;
         opts.onReconnect?.();
+        for (const set of [...subscribers.values()]) for (const sub of [...set]) sub.onResync?.();
         return;
       } catch (e) {
         opts.onError?.(e as Error);
@@ -107,16 +126,17 @@ export async function createRunEventListener(
   await connect();
 
   return {
-    subscribe(runId, onEvent) {
+    subscribe(runId, onEvent, onResync) {
+      const sub: Subscriber = { onEvent, onResync };
       let set = subscribers.get(runId);
       if (!set) {
         set = new Set();
         subscribers.set(runId, set);
       }
-      set.add(onEvent);
+      set.add(sub);
       return () => {
-        set?.delete(onEvent);
-        if (set?.size === 0) subscribers.delete(runId);
+        set?.delete(sub);
+        if (set?.size === 0 && subscribers.get(runId) === set) subscribers.delete(runId);
       };
     },
     async close() {

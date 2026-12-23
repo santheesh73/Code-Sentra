@@ -92,7 +92,7 @@ describe("migrations against an empty Postgres", () => {
         `select t.typname as name, e.enumlabel as label
            from pg_enum e join pg_type t on t.oid = e.enumtypid`,
       );
-      const enums = Object.values(schema).filter(isPgEnum);
+      const enums = (Object.values(schema) as unknown[]).filter((x) => isPgEnum(x));
       expect(enums.length).toBeGreaterThan(10);
       for (const e of enums) {
         const inDatabase = rows.filter((r) => r.name === e.enumName).map((r) => r.label);

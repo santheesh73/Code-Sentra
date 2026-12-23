@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { getMe, webConfig } from "@/lib/server-api";
+import { forwardedClient, getMe, webConfig } from "@/lib/server-api";
 import { SignInForm } from "./sign-in-form";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +16,7 @@ const ERRORS: Record<string, string> = {
 
 async function providers(): Promise<{ email: boolean; github: boolean }> {
   const res = await fetch(new URL("/v1/auth/providers", webConfig().API_INTERNAL_URL), {
+    headers: await forwardedClient(),
     cache: "no-store",
     signal: AbortSignal.timeout(5000),
   });

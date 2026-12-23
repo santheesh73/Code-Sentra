@@ -156,6 +156,26 @@ export const EnvSchema = z.object({
   PULSE_TEST_ALLOW_HOSTS: z.string().optional(),
   /** Test only: PEM file of the fixture harness's throwaway CA. */
   PULSE_TEST_CA_FILE: z.string().optional(),
+  /**
+   * Database connections this process may hold. All replicas together must stay under the
+   * server's max_connections (docs/scaling.md has the sum).
+   */
+  DB_POOL_MAX: z.coerce.number().int().min(2).max(200).default(10),
+  /** Jobs of each type one worker process runs at once. Unset: 1 for Scan, 2 for the others. */
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(64).optional(),
+  /** Port for Prometheus `/metrics` and `/live`, apart from the public API; 0 turns it off. */
+  METRICS_PORT: z.coerce.number().int().min(0).max(65535).default(0),
+  METRICS_HOST: z.string().min(1).default("127.0.0.1"),
+  /**
+   * How many proxies in front of this service append the caller's address to
+   * X-Forwarded-For. Entries beyond that were written by the caller and are not believed.
+   */
+  TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(1),
+  /**
+   * Shared by the web app and the API: proves that a client address comes from the web app's
+   * proxy. Needed when the API is also reachable directly from the internet.
+   */
+  PROXY_SECRET: secret(32).optional(),
   SENTRY_DSN: url().optional(),
   OTEL_EXPORTER_OTLP_ENDPOINT: url().optional(),
 });
@@ -184,6 +204,8 @@ export const INTEGRATIONS = {
   anthropic: ["ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"],
 } as const satisfies Record<string, readonly EnvKey[]>;
 export type Integration = keyof typeof INTEGRATIONS;
+
+const METRICS = ["METRICS_PORT", "METRICS_HOST"] as const satisfies readonly EnvKey[];
 
 /** Non-secret settings with safe defaults; validated when present. */
 const ALWAYS = [
@@ -222,12 +244,16 @@ export const SERVICE_ENV = {
       "SCAN_MAX_UPLOAD_BYTES",
       "S3_PUBLIC_ENDPOINT",
       "ENCRYPTION_KEY_PREVIOUS",
+      "DB_POOL_MAX",
+      "TRUSTED_PROXY_HOPS",
+      "PROXY_SECRET",
+      ...METRICS,
     ],
     integrations: ["s3", "github_oauth", "github_app", "email", "slack"],
   },
   web: {
     required: ["PUBLIC_APP_URL"],
-    settings: ["API_INTERNAL_URL"],
+    settings: ["API_INTERNAL_URL", "TRUSTED_PROXY_HOPS", "PROXY_SECRET"],
     integrations: [],
   },
   "worker-scan": {
@@ -245,6 +271,9 @@ export const SERVICE_ENV = {
       "GITHUB_GIT_BASE_URL",
       "SCAN_MAX_UPLOAD_BYTES",
       "LLM_MONTHLY_TOKEN_CAP",
+      "DB_POOL_MAX",
+      "WORKER_CONCURRENCY",
+      ...METRICS,
     ],
     integrations: ["s3", "github_app", "anthropic"],
   },
@@ -255,6 +284,9 @@ export const SERVICE_ENV = {
       "PULSE_TEST_ALLOW_HOSTS",
       "PULSE_TEST_CA_FILE",
       "ENCRYPTION_KEY_PREVIOUS",
+      "DB_POOL_MAX",
+      "WORKER_CONCURRENCY",
+      ...METRICS,
     ],
     integrations: ["s3"],
   },
@@ -270,6 +302,9 @@ export const SERVICE_ENV = {
       "SCHEDULER_INTERVAL_SECONDS",
       "DATA_RETENTION_DAYS",
       "ENCRYPTION_KEY_PREVIOUS",
+      "DB_POOL_MAX",
+      "WORKER_CONCURRENCY",
+      ...METRICS,
     ],
     integrations: ["anthropic", "github_app", "email", "slack"],
   },

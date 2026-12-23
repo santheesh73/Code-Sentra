@@ -64,7 +64,9 @@ services:
     dockerContext: .
     dockerfilePath: ./infra/node/Dockerfile
     plan: standard
-    healthCheckPath: /health
+    # Not /ready: Render restarts a service whose check fails, and a restart does not repair a
+    # database. The API listens only once it has reached its database and queue.
+    healthCheckPath: /live
     # Migrations are idempotent and run before each new version takes traffic.
     preDeployCommand: node node_modules/@codesentra/db/dist/migrate-cli.js
     autoDeploy: false
@@ -79,6 +81,10 @@ services:
         fromDatabase: { name: codesentra-db, property: connectionString }
       - key: SESSION_SECRET
         generateValue: true
+      # This API is public and the web app calls it from Vercel: without the shared secret all
+      # visitors count as one address. Set the same value in the web app's PROXY_SECRET.
+      - key: PROXY_SECRET
+        sync: false
       - key: GITHUB_OAUTH_CLIENT_ID
         sync: false
       - key: GITHUB_OAUTH_CLIENT_SECRET

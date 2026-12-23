@@ -36,10 +36,10 @@ COPY --from=build --chown=node:node /out/package.json ./package.json
 RUN if [ -f dist/server.js ]; then ln -s server.js dist/entry.js; else ln -s main.js dist/entry.js; fi \
  && mkdir -p /outbox && chown node:node /outbox
 USER node
-# Container healthcheck for the API: hits its own /health (DB + queue liveness). worker-link,
-# built from this same image, has no HTTP server, so its compose service disables this inherited
-# healthcheck. Uses Node's global fetch — no curl in the slim image.
+# Container healthcheck for the API: /live, which checks no dependency, so a database outage
+# does not restart every replica. worker-link, built from this same image, has no API, so its
+# compose service replaces this healthcheck. Uses Node's global fetch — no curl in the slim image.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:4000/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 # `node node_modules/@codesentra/db/dist/migrate-cli.js` applies migrations (pre-deploy).
 CMD ["node", "--enable-source-maps", "dist/entry.js"]

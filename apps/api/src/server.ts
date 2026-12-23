@@ -8,13 +8,15 @@ import {
   resendTransport,
   smtpTransport,
 } from "@codesentra/notify";
-import { createRunEventListener, startQueueClient } from "@codesentra/queue";
+import { collectQueueMetrics, createRunEventListener, startQueueClient } from "@codesentra/queue";
 import { objectStoreFromEnv } from "@codesentra/storage";
 import { initTelemetry } from "@codesentra/telemetry/init";
+import { metrics, startMetricsServer } from "@codesentra/telemetry/metrics";
 import pino from "pino";
 import { buildApp } from "./app.js";
 import { createAuthService } from "./auth/service.js";
 import { createAuthz } from "./authz.js";
+import { readiness } from "./routes/health.js";
 
 const config = loadConfig("api");
 // Tracing (OTLP) and error reporting (Sentry), each only when configured (Section 19).
@@ -31,6 +33,7 @@ const log = pino({
 
 const db = createDatabase(config.DATABASE_URL, {
   applicationName: "codesentra-api",
+  max: config.DB_POOL_MAX,
   onError: (e) => log.error({ err: e.message }, "database connection error"),
 });
 const queue = await startQueueClient(config.DATABASE_URL, {
@@ -63,6 +66,12 @@ for (const [name, on] of Object.entries(config.integrations)) {
   }
 }
 
+if (config.NODE_ENV === "production" && !config.PROXY_SECRET)
+  log.warn(
+    "PROXY_SECRET is not set: if the web app reaches this API over the internet, all its visitors share one rate limit",
+  );
+
+const store = objectStoreFromEnv(config);
 const auth = createAuthService(db);
 const { app } = await buildApp(
   {
@@ -73,7 +82,7 @@ const { app } = await buildApp(
     queue,
     events,
     email,
-    store: objectStoreFromEnv(config),
+    store,
     cookie: { secure: new URL(config.PUBLIC_APP_URL).protocol === "https:" },
     fetch,
     github:
@@ -98,10 +107,32 @@ purge.unref();
 
 await app.listen({ host: config.API_HOST, port: config.API_PORT });
 
+// The queue and dependency gauges are the same whichever replica reads them; alerts use max().
+let collectedAt = 0;
+const metricsServer = config.METRICS_PORT
+  ? await startMetricsServer({
+      host: config.METRICS_HOST,
+      port: config.METRICS_PORT,
+      onError: (e) => log.error({ err: e.message }, "metrics collection failed"),
+      collect: async () => {
+        metrics.dbConnections.set({ state: "open" }, db.pool.totalCount);
+        metrics.dbConnections.set({ state: "idle" }, db.pool.idleCount);
+        metrics.dbConnections.set({ state: "waiting" }, db.pool.waitingCount);
+        if (Date.now() - collectedAt < 10_000) return;
+        collectedAt = Date.now();
+        const { ok, checks } = await readiness({ db, queue, store });
+        metrics.ready.set(ok ? 1 : 0);
+        metrics.readyStorage.set(checks.storage === "error" ? 0 : 1);
+        if (checks.database === "ok") await collectQueueMetrics(db);
+      },
+    })
+  : null;
+
 installShutdown({
   log,
   drain: async () => {
     clearInterval(purge);
+    await metricsServer?.close();
     await app.close();
     await events.close();
     await queue.stop();

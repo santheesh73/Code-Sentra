@@ -24,6 +24,7 @@ export {
   type StartLinkedInput,
   startLinked,
 } from "./orchestrate.js";
+export { collectQueueMetrics } from "./stats.js";
 export {
   type JobContext,
   type JobHandler,

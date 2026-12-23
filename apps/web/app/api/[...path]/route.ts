@@ -1,3 +1,4 @@
+import { clientAddressHeaders } from "@/lib/client-address";
 import { webConfig } from "@/lib/server-api";
 
 /**
@@ -53,8 +54,8 @@ async function proxy(
     const v = req.headers.get(name);
     if (v) headers.set(name, v);
   }
-  const forwardedFor = req.headers.get("x-forwarded-for");
-  if (forwardedFor) headers.set("x-forwarded-for", forwardedFor);
+  for (const [name, v] of Object.entries(clientAddressHeaders(req.headers, webConfig())))
+    headers.set(name, v);
 
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
   const upstream = await fetch(target, {

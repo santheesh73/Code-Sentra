@@ -4995,9 +4995,41 @@
     }
   },
   "paths": {
+    "/live": {
+      "get": {
+        "summary": "Liveness: the process answers. Checks no dependency",
+        "tags": [
+          "health"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
-        "summary": "Liveness plus database and queue checks",
+        "summary": "Database and queue checks, for people and monitors",
         "tags": [
           "health"
         ],
@@ -7037,7 +7069,7 @@
         "tags": [
           "runs"
         ],
-        "description": "Emits `run` events whose data is a full Run snapshot: one immediately, then one after every step or status change of the run or (for a Link run) of its child runs. The stream ends after the run reaches a terminal status. A `: ping` comment is sent every 15 s.",
+        "description": "Emits `run` events whose data is a full Run snapshot: one immediately, then one after step or status changes of the run or (for a Link run) of its child runs; changes in quick succession may share one. The stream ends after the run reaches a terminal status, and may end earlier when the server restarts: reconnect, and the first event is the current state. A `: ping` comment is sent every 15 s.",
         "parameters": [
           {
             "schema": {

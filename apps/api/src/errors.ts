@@ -68,6 +68,13 @@ export function sendProblem(reply: FastifyReply, p: Problem): FastifyReply {
   return reply.code(p.status).type("application/problem+json").send(p);
 }
 
+/** The pool had no free connection in time (packages/db). Drizzle wraps the driver's error. */
+function isOverloaded(err: Error): boolean {
+  for (let e: unknown = err; e instanceof Error; e = e.cause)
+    if (/timeout exceeded when trying to connect/.test(e.message)) return true;
+  return false;
+}
+
 export function registerErrorHandling(app: FastifyInstance): void {
   app.setErrorHandler((err: FastifyError, req, reply) => {
     if (err instanceof HttpError) {
@@ -99,6 +106,17 @@ export function registerErrorHandling(app: FastifyInstance): void {
         type: `${TYPE_BASE}internal`,
         title: "Internal error",
         status: 500,
+        instance: req.url,
+      });
+    }
+    if (isOverloaded(err)) {
+      req.log.warn({ err: err.message }, "no database connection available");
+      reply.header("retry-after", "5");
+      return sendProblem(reply, {
+        type: `${TYPE_BASE}overloaded`,
+        title: "Temporarily overloaded",
+        status: 503,
+        detail: "The server is busy. Try again in a few seconds.",
         instance: req.url,
       });
     }

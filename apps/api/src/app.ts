@@ -1,4 +1,5 @@
 import { withSpan } from "@codesentra/telemetry";
+import { metrics } from "@codesentra/telemetry/metrics";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
@@ -11,6 +12,7 @@ import {
   validatorCompiler,
   type ZodTypeProvider,
 } from "fastify-type-provider-zod";
+import { clientIp } from "./client-ip.js";
 import type { AppContext } from "./context.js";
 import { registerErrorHandling } from "./errors.js";
 import { authRoutes } from "./routes/auth.js";
@@ -43,11 +45,13 @@ export const API_VERSION = "0.1.0";
 
 export async function buildApp(
   ctx: AppContext,
-  opts: { logger?: FastifyBaseLogger; trustProxy?: boolean } = {},
+  opts: { logger?: FastifyBaseLogger } = {},
 ): Promise<BuiltApp> {
   const app = Fastify({
     ...(opts.logger ? { loggerInstance: opts.logger } : { logger: false }),
-    trustProxy: opts.trustProxy ?? true,
+    // Only as many X-Forwarded-For entries as there are proxies; the rest is the caller's word.
+    // (A function: Fastify takes a bare number to mean "trust nobody".)
+    trustProxy: (_address, hop) => hop < ctx.config.TRUSTED_PROXY_HOPS,
     bodyLimit: 1024 * 1024,
     requestTimeout: 30_000,
   }).withTypeProvider<ZodTypeProvider>();
@@ -72,6 +76,14 @@ export async function buildApp(
     }
   });
 
+  app.addHook("onResponse", async (req, reply) => {
+    // The route template, never the path: ids would make a series per run.
+    const route = req.routeOptions.url ?? "unmatched";
+    metrics.httpRequests.inc({ method: req.method, route, status: reply.raw.statusCode });
+    if (!route.endsWith("/stream"))
+      metrics.httpDuration.observe({ method: req.method, route }, reply.elapsedTime / 1000);
+  });
+
   registerErrorHandling(app);
   // Only JSON bodies are accepted, which (with SameSite=Lax and the Origin check) blocks
   // form-based CSRF: browsers cannot send application/json cross-site without CORS.
@@ -93,7 +105,7 @@ export async function buildApp(
   await app.register(rateLimit, {
     max: 600,
     timeWindow: "1 minute",
-    keyGenerator: (req) => req.ip,
+    keyGenerator: clientIp(ctx.config.PROXY_SECRET),
   });
   await app.register(swagger, {
     openapi: {

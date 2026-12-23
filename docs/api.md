@@ -8,7 +8,8 @@ Machine-readable spec: [`openapi.json`](openapi.json) (also served at `GET /v1/o
 
 | Method | Path | Summary | Responses |
 |---|---|---|---|
-| GET | `/health` | Liveness plus database and queue checks | 200, 503 |
+| GET | `/health` | Database and queue checks, for people and monitors | 200, 503 |
+| GET | `/live` | Liveness: the process answers. Checks no dependency | 200 |
 | GET | `/ready` | Readiness: database, queue and object storage are reachable | 200, 503 |
 | POST | `/v1/auth/email` | Send a sign-in link by email | 202, 501 |
 | POST | `/v1/auth/email/verify` | Exchange a sign-in link token for a session | 200, 400 |

@@ -14,6 +14,7 @@ import {
 } from "@codesentra/notify";
 import { runDueSchedules, startQueueClient, startWorker } from "@codesentra/queue";
 import { initTelemetry } from "@codesentra/telemetry/init";
+import { startMetricsServer } from "@codesentra/telemetry/metrics";
 import pino from "pino";
 
 const config = loadConfig("worker-link");
@@ -30,6 +31,7 @@ const log = pino({ level: config.LOG_LEVEL, base: { service: "worker-link" } });
 const keys = keyring(config.ENCRYPTION_KEY, config.ENCRYPTION_KEY_PREVIOUS);
 const db = createDatabase(config.DATABASE_URL, {
   applicationName: "codesentra-worker-link",
+  max: config.DB_POOL_MAX,
   onError: (e) => log.error({ err: e.message }, "database connection error"),
 });
 const queue = await startQueueClient(config.DATABASE_URL, {
@@ -76,6 +78,7 @@ const worker = await startWorker({
   db,
   queue,
   log,
+  concurrency: config.WORKER_CONCURRENCY,
   handlers: {
     "link.run": linkHandler({
       github,
@@ -145,6 +148,14 @@ log.info(
   "worker-link ready",
 );
 
+const metricsServer = config.METRICS_PORT
+  ? await startMetricsServer({
+      host: config.METRICS_HOST,
+      port: config.METRICS_PORT,
+      onError: (e) => log.error({ err: e.message }, "metrics failed"),
+    })
+  : null;
+
 installShutdown({
   log,
   drain: async () => {
@@ -154,6 +165,7 @@ installShutdown({
     await worker.stop();
     await queue.stop();
     await db.close();
+    await metricsServer?.close();
     await telemetry.shutdown();
   },
 });

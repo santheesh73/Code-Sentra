@@ -9,6 +9,7 @@ import { scanHandler } from "@codesentra/scan/job";
 import { defaultPolicy, type FetchPolicy, testPolicy } from "@codesentra/ssrf";
 import { objectStoreFromEnv } from "@codesentra/storage";
 import { initTelemetry } from "@codesentra/telemetry/init";
+import { startMetricsServer } from "@codesentra/telemetry/metrics";
 import pino from "pino";
 
 const config = loadConfig("worker-scan");
@@ -97,6 +98,7 @@ if (!model.model)
 
 const db = createDatabase(config.DATABASE_URL, {
   applicationName: "codesentra-worker-scan",
+  max: config.DB_POOL_MAX,
   onError: (e) => log.error({ err: e.message }, "database connection error"),
 });
 const queue = await startQueueClient(config.DATABASE_URL, {
@@ -129,7 +131,7 @@ const worker = await startWorker({
   db,
   queue,
   log,
-  concurrency: 1,
+  concurrency: config.WORKER_CONCURRENCY ?? 1,
   handlers: {
     "scan.run": scan,
     // A pull request's head commit: the same Scan (cached by tree hash); Link narrows the
@@ -139,12 +141,21 @@ const worker = await startWorker({
 });
 log.info({ osv: osv.source.description, model: model.model?.name ?? null }, "worker-scan ready");
 
+const metricsServer = config.METRICS_PORT
+  ? await startMetricsServer({
+      host: config.METRICS_HOST,
+      port: config.METRICS_PORT,
+      onError: (e) => log.error({ err: e.message }, "metrics failed"),
+    })
+  : null;
+
 installShutdown({
   log,
   drain: async () => {
     await worker.stop();
     await queue.stop();
     await db.close();
+    await metricsServer?.close();
     await telemetry.shutdown();
   },
 });

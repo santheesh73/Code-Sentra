@@ -9,6 +9,7 @@ import { diagnosticHandler, startQueueClient, startWorker } from "@codesentra/qu
 import { defaultPolicy, type FetchPolicy, testPolicy } from "@codesentra/ssrf";
 import { objectStoreFromEnv } from "@codesentra/storage";
 import { initTelemetry } from "@codesentra/telemetry/init";
+import { startMetricsServer } from "@codesentra/telemetry/metrics";
 import pino from "pino";
 import type { Browser } from "playwright-core";
 
@@ -64,6 +65,7 @@ async function getBrowser() {
 
 const db = createDatabase(config.DATABASE_URL, {
   applicationName: "codesentra-worker-pulse",
+  max: config.DB_POOL_MAX,
   onError: (e) => log.error({ err: e.message }, "database connection error"),
 });
 const queue = await startQueueClient(config.DATABASE_URL, {
@@ -80,6 +82,7 @@ const worker = await startWorker({
   db,
   queue,
   log,
+  concurrency: config.WORKER_CONCURRENCY,
   handlers: {
     "system.diagnostic": diagnosticHandler({ store }),
     "pulse.run": pulse,
@@ -89,6 +92,14 @@ const worker = await startWorker({
 });
 log.info("worker-pulse ready");
 
+const metricsServer = config.METRICS_PORT
+  ? await startMetricsServer({
+      host: config.METRICS_HOST,
+      port: config.METRICS_PORT,
+      onError: (e) => log.error({ err: e.message }, "metrics failed"),
+    })
+  : null;
+
 installShutdown({
   log,
   drain: async () => {
@@ -96,6 +107,7 @@ installShutdown({
     await queue.stop();
     await browser?.close().catch(() => {});
     await db.close();
+    await metricsServer?.close();
     await telemetry.shutdown();
   },
 });

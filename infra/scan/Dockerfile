@@ -33,6 +33,10 @@ FROM ${NODE_IMAGE}
 ENV NODE_ENV=production
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git \
  && rm -rf /var/lib/apt/lists/*
+# The worker runs `node` directly; projects' package managers run in the sandbox image. The
+# base image's own would only add their vulnerable dependencies to what is deployed.
+RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY --from=docker-cli /tmp/docker/docker /usr/local/bin/docker
 WORKDIR /app
 COPY --from=build --chown=node:node /out/node_modules ./node_modules

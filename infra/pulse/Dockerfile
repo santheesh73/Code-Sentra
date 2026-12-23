@@ -21,6 +21,9 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 # Node is replaced with the repo's pinned version (.nvmrc) so the worker runs as tested.
 FROM mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
 COPY --from=build /usr/local/bin/node /usr/local/bin/node
+# The worker runs `node` directly. The base image's package managers would only add their own
+# vulnerable dependencies to what is deployed.
+RUN rm -rf /usr/lib/node_modules /usr/bin/npm /usr/bin/npx /usr/bin/corepack /usr/bin/yarn /usr/bin/yarnpkg
 ENV NODE_ENV=production PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 WORKDIR /app
 COPY --from=build /out/node_modules ./node_modules

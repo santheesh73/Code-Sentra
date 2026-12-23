@@ -24,6 +24,10 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+# `next start` needs only `node`. The base image's package managers would only add their own
+# vulnerable dependencies to what is deployed.
+RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 WORKDIR /app
 COPY --from=build --chown=node:node /out ./
 USER node

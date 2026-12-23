@@ -259,6 +259,13 @@ jobs:
       - name: The scan image has git and the Docker CLI, as a non-root user
         run: |
           docker run --rm --entrypoint sh codesentra/worker-scan:ci -c 'git --version && docker --version && test "$(id -u)" != 0'
+      # They run `node` directly; a package manager only adds its own vulnerable dependencies.
+      - name: The images ship no package manager
+        run: |
+          for img in api worker-link worker-scan worker-pulse; do
+            docker run --rm --entrypoint sh codesentra/$img:ci -c \
+              'node --version && for c in npm npx corepack yarn pnpm; do if command -v $c; then exit 1; fi; done'
+          done
       - name: API migrates and answers /health
         run: |
           docker network create smoke

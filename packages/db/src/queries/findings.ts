@@ -2,7 +2,7 @@ import type { EvidenceKind, FindingCode, JsonObject, Module, Severity } from "@c
 import { evidenceHash } from "@codesentra/core/hashing";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { TenantTx } from "../client.js";
-import { evidence, findings } from "../schema.js";
+import { evidence, findings, runs } from "../schema.js";
 
 export type EvidenceRow = typeof evidence.$inferSelect;
 export type FindingRow = typeof findings.$inferSelect;
@@ -31,7 +31,11 @@ export interface PersistedRunData {
   findingIds: string[];
 }
 
-/** Writes a run's evidence and findings (Rule 3: one evidence table for Scan and Pulse). */
+/**
+ * Writes a run's evidence and findings (Rule 3: one evidence table for Scan and Pulse),
+ * replacing what an earlier attempt of the run stored: a retried job must not report every
+ * finding twice. The lock on the run keeps two attempts from writing at the same time.
+ */
 export async function persistRunData(
   tx: TenantTx,
   input: {
@@ -42,6 +46,8 @@ export async function persistRunData(
     findings: FindingInputDraft[];
   },
 ): Promise<PersistedRunData> {
+  await tx.select({ id: runs.id }).from(runs).where(eq(runs.id, input.runId)).for("update");
+  await tx.delete(evidence).where(eq(evidence.runId, input.runId)); // findings go with it
   const evidenceIds = new Map<string, string>();
   if (input.evidence.length > 0) {
     const rows = await tx

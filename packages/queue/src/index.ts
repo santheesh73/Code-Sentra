@@ -1,4 +1,5 @@
 export {
+  fairPriority,
   PGBOSS_SCHEMA,
   type QueueClient,
   type QueueClientOptions,
@@ -13,7 +14,7 @@ export {
   RunEvent,
   type RunEventListener,
 } from "./events.js";
-export { JOB_SPECS, type JobSpec, RunJobPayload, timeoutFor } from "./jobs.js";
+export { HEARTBEAT_SECONDS, JOB_SPECS, type JobSpec, RunJobPayload, timeoutFor } from "./jobs.js";
 export {
   type ChildRun,
   createSourceSnapshot,
